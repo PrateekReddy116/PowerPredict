@@ -244,3 +244,23 @@ Splits are chronological **70/15/15** on unique timestamps (same cuts for all se
 Offline training (`python -m ml.train`) is a later CLI; it loads processed features and does not run during Phase 2 prepare. SHAP and Isolation Forest fitting are separate CLIs. MQTT is a simulated publisher (`python -m iot.simulator`); it is not a live meter.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PHASE2.md](docs/PHASE2.md), [docs/PHASE2_DATA.md](docs/PHASE2_DATA.md), and [docs/PHASE6_MQTT.md](docs/PHASE6_MQTT.md).
+
+## Which page uses which data
+
+BDG2 (download → prepare → ingest → `python -m ml.train`) is the 2016–2017 archive and everything trained on it. `python -m iot.simulator` is a separate fake “current” stream so Overview and IoT can move during a demo. The simulator is not training data. The IoT page never shows the historical CSV.
+
+| Page | What it shows |
+| --- | --- |
+| Historical | Ingested BDG2 hourly meters (`data_origin=historical`) |
+| Models | Test MAE, RMSE, R², MAPE from `python -m ml.train` on those features |
+| Forecasting | Stored next-hour predictions from that training run (the test window, not “now”) |
+| What-if | One prediction from a saved model file; you type the inputs |
+| Explain | SHAP JSON from `python -m ml.explain` on the trained models |
+| Anomalies | Isolation Forest flags from `python -m ml.anomaly` on the historical series |
+| Overview chart and forecast | The same BDG2 history and stored forecast |
+| Overview current tiles (energy, temperature, humidity, occupancy) | Latest simulator row when one exists (`data_origin=simulated_iot`) |
+| IoT | Simulator rows only |
+
+`python -m ml.evaluate` writes PNG charts under `artifacts/plots/` for the report. The website does not read those images.
+
+Occupancy inside the training table is a schedule (`occupancy_source=simulated`) because BDG2 has no occupancy sensor. That column is a model input. It is separate from the IoT simulator.

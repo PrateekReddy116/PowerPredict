@@ -65,6 +65,23 @@ export function ModelsPage() {
   const chartRows = latest.filter((row) => row.mae !== null || row.rmse !== null);
   const smoke = latest.some((row) => row.smoke);
 
+  const best = useMemo(() => {
+    let bestMae: ModelPerformance | null = null;
+    let bestR2: ModelPerformance | null = null;
+    for (const row of latest) {
+      if (row.mae !== null && Number.isFinite(row.mae)) {
+        if (!bestMae || (bestMae.mae !== null && row.mae < bestMae.mae)) bestMae = row;
+      }
+      if (row.r2 !== null && Number.isFinite(row.r2)) {
+        if (!bestR2 || (bestR2.r2 !== null && row.r2 > bestR2.r2)) bestR2 = row;
+      }
+    }
+    return {
+      maeId: bestMae?.id ?? bestMae?.model_name ?? null,
+      r2Id: bestR2?.id ?? bestR2?.model_name ?? null,
+    };
+  }, [latest]);
+
   return (
     <section>
       <PageHeader
@@ -108,9 +125,27 @@ export function ModelsPage() {
                 </tr>
               </thead>
               <tbody>
-                {latest.map((row) => (
-                  <tr key={row.id ?? row.model_name}>
-                    <td className="font-display">{modelLabel(row.model_name)}</td>
+                {latest.map((row) => {
+                  const rowKey = row.id ?? row.model_name;
+                  const isBestMae = best.maeId === rowKey;
+                  const isBestR2 = best.r2Id === rowKey;
+                  return (
+                  <tr key={rowKey}>
+                    <td className="font-display">
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        {modelLabel(row.model_name)}
+                        {isBestMae ? (
+                          <span className="rounded border border-phosphor/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-phosphor">
+                            Best MAE
+                          </span>
+                        ) : null}
+                        {isBestR2 ? (
+                          <span className="rounded border border-archive/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-archive">
+                            Best R²
+                          </span>
+                        ) : null}
+                      </span>
+                    </td>
                     <td className="tabular-nums">{formatMetric(row.mae)}</td>
                     <td className="tabular-nums">{formatMetric(row.rmse)}</td>
                     <td className="tabular-nums">{formatMetric(row.r2)}</td>
@@ -121,7 +156,8 @@ export function ModelsPage() {
                     </td>
                     <td className="font-mono text-xs text-mute">{formatTs(row.created_at)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

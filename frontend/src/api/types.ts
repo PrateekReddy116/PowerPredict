@@ -78,6 +78,22 @@ export type Forecast = {
   model_name: string | null;
 };
 
+export type ForecastErrorHeatmapCell = {
+  hour: number;
+  dow: number;
+  dow_label: string;
+  mae: number | null;
+  n: number;
+};
+
+export type ForecastErrorHeatmap = {
+  building_id: string;
+  model: string | null;
+  n_used: number;
+  n_skipped_no_y_true: number;
+  cells: ForecastErrorHeatmapCell[];
+};
+
 export type Anomaly = {
   id: string;
   building_id: string;

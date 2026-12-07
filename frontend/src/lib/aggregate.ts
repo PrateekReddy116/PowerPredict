@@ -154,6 +154,33 @@ export function temperatureVsEnergy(points: EnergyPoint[]): TempEnergyPoint[] {
   return out;
 }
 
+export type HourOfDayPoint = {
+  hour: number;
+  label: string;
+  mean_kwh: number;
+  n: number;
+};
+
+/** Mean kWh by UTC hour-of-day (0–23). Empty slots omitted only when n=0 for that hour. */
+export function hourOfDayProfile(points: EnergyPoint[]): HourOfDayPoint[] {
+  const sums = Array.from({ length: 24 }, () => ({ kwh: 0, n: 0 }));
+  for (const point of points) {
+    const date = utcDate(point.ts);
+    if (Number.isNaN(date.getTime())) continue;
+    const hour = date.getUTCHours();
+    const bucket = sums[hour];
+    if (!bucket) continue;
+    bucket.kwh += point.energy_kwh;
+    bucket.n += 1;
+  }
+  return sums.map((bucket, hour) => ({
+    hour,
+    label: `${pad(hour)}:00`,
+    mean_kwh: bucket.n ? bucket.kwh / bucket.n : 0,
+    n: bucket.n,
+  }));
+}
+
 export function downsample<T>(items: T[], maxPoints: number): { items: T[]; factor: number } {
   if (items.length <= maxPoints) return { items, factor: 1 };
   const factor = Math.ceil(items.length / maxPoints);

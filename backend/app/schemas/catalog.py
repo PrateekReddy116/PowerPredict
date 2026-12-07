@@ -69,6 +69,24 @@ class ForecastOut(BaseModel):
     model_config = {"from_attributes": True, "populate_by_name": True}
 
 
+class ForecastErrorHeatmapCell(BaseModel):
+    """Mean absolute error for one (UTC hour × weekday) bin. mae is null when n=0."""
+
+    hour: int
+    dow: int
+    dow_label: str
+    mae: float | None
+    n: int
+
+
+class ForecastErrorHeatmapOut(BaseModel):
+    building_id: str
+    model: str | None = None
+    n_used: int
+    n_skipped_no_y_true: int
+    cells: list[ForecastErrorHeatmapCell]
+
+
 class AnomalyOut(BaseModel):
     id: UUID
     building_id: str

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -31,6 +33,7 @@ import {
   GRAIN_LABELS,
   aggregateEnergy,
   downsample,
+  hourOfDayProfile,
   temperatureVsEnergy,
   type Grain,
 } from "../lib/aggregate";
@@ -101,6 +104,11 @@ export function BuildingsPage() {
 
   const scatter = useMemo(() => (history ? temperatureVsEnergy(history) : []), [history]);
   const scatterPlot = useMemo(() => downsample(scatter, 1500).items, [scatter]);
+  const hourProfile = useMemo(() => (history ? hourOfDayProfile(history) : []), [history]);
+  const hourProfilePlot = useMemo(
+    () => hourProfile.filter((row) => row.n > 0).map((row) => ({ label: row.label, mean_kwh: row.mean_kwh, n: row.n })),
+    [hourProfile],
+  );
 
   const occupancySource = history?.find((row) => row.occupancy_source)?.occupancy_source;
   const buildingOptions = buildings.map((b) => ({
@@ -243,6 +251,37 @@ export function BuildingsPage() {
               return parsed ? <OriginBadge key={origin} origin={parsed} /> : null;
             })}
           </p>
+        </div>
+      )}
+
+      <h3 className="mt-8 font-display text-lg font-bold">Hour-of-day profile</h3>
+      {history === null ? (
+        <div className="mt-3">
+          <ChartSkeleton height={260} />
+        </div>
+      ) : hourProfilePlot.length === 0 ? (
+        <div className="mt-3">
+          <EmptyState
+            title="No hour-of-day profile"
+            body="Need hourly energy history to average kWh by UTC hour (0–23)."
+          />
+        </div>
+      ) : (
+        <div className="mt-3">
+          <ChartPanel
+            height={260}
+            caption="Mean kWh by UTC hour-of-day from the same /api/energy/history window. Education/office sites usually show a daytime hump; flat profiles suggest always-on load."
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={hourProfilePlot} margin={{ top: 12, right: 16, left: 8, bottom: 8 }}>
+                <CartesianGrid stroke={SERIES.grid} strokeDasharray="3 6" vertical={false} />
+                <XAxis dataKey="label" tick={{ fill: "#8aa0b0", fontSize: 10 }} tickLine={false} axisLine={false} interval={1} />
+                <YAxis tick={{ fill: "#8aa0b0", fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
+                <Tooltip content={<DeskTooltip valueSuffix="kWh" />} />
+                <Bar dataKey="mean_kwh" name="Mean kWh" fill={SERIES.predicted} maxBarSize={18} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartPanel>
         </div>
       )}
 

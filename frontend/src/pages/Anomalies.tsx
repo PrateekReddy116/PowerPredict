@@ -18,6 +18,7 @@ import { ChartPanel } from "../components/ChartPanel";
 import { DeskTooltip } from "../components/DeskTooltip";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { KpiTile } from "../components/KpiTile";
 import { OriginBadge } from "../components/OriginBadge";
 import { PageHeader } from "../components/PageHeader";
 import { SelectField } from "../components/SelectField";
@@ -26,7 +27,7 @@ import { useBuildings } from "../hooks/useBuildings";
 import { useSelectedBuilding } from "../hooks/useSelectedBuilding";
 import { downsample } from "../lib/aggregate";
 import { SERIES } from "../lib/colors";
-import { formatKwh, formatMetric, formatPct, formatTs, formatTsShort } from "../lib/format";
+import { formatKwh, formatMetric, formatNumber, formatPct, formatTs, formatTsShort } from "../lib/format";
 import { ORIGIN_LABELS, type DataOrigin } from "../origin";
 
 const ORIGIN_OPTIONS: { value: string; label: string }[] = [
@@ -107,6 +108,16 @@ export function AnomaliesPage() {
     return downsample(mapped, 2500).items;
   }, [filtered]);
 
+  const summary = useMemo(() => {
+    if (!rows || rows.length === 0) return null;
+    const nScored = rows.length;
+    const nFlagged = rows.filter((row) => row.is_anomaly).length;
+    const critical = rows.filter((row) => row.severity === "critical").length;
+    const warning = rows.filter((row) => row.severity === "warning").length;
+    const ratePct = (nFlagged / nScored) * 100;
+    return { nScored, nFlagged, critical, warning, ratePct };
+  }, [rows]);
+
   const buildingOptions = buildings.map((b) => ({
     value: b.id,
     label: b.primary_use ? `${b.id} · ${b.primary_use}` : b.id,
@@ -165,8 +176,30 @@ export function AnomaliesPage() {
           />
         </div>
       ) : null}
-      {rows && rows.length > 0 ? (
+      {rows && rows.length > 0 && summary ? (
         <div className="mt-6 space-y-6">
+          <div className="grid grid-cols-2 gap-px bg-hair sm:grid-cols-4">
+            <KpiTile
+              label="Flag rate"
+              value={`${formatNumber(summary.ratePct, 1)}%`}
+              hint={`${summary.nFlagged} flagged of ${summary.nScored} scored hours (this API window)`}
+            />
+            <KpiTile
+              label="Flagged hours"
+              value={String(summary.nFlagged)}
+              hint="is_anomaly from Isolation Forest persistence"
+            />
+            <KpiTile
+              label="Critical"
+              value={String(summary.critical)}
+              hint="severity=critical in returned rows"
+            />
+            <KpiTile
+              label="Warning"
+              value={String(summary.warning)}
+              hint="severity=warning in returned rows"
+            />
+          </div>
           <p className="font-mono text-xs text-mute">
             {filtered.length} shown of {rows.length} returned for {buildingId}
             {origin !== "all" ? ` · ${ORIGIN_LABELS[origin as DataOrigin]}` : ""}.

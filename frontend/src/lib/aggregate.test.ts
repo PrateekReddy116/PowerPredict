@@ -1,4 +1,4 @@
-import { aggregateEnergy, temperatureVsEnergy, type EnergyPoint } from "./aggregate";
+import { aggregateEnergy, hourOfDayProfile, temperatureVsEnergy, type EnergyPoint } from "./aggregate";
 import { formatOccupancy } from "./format";
 
 const SAMPLE: EnergyPoint[] = [
@@ -31,6 +31,15 @@ describe("aggregateEnergy", () => {
     const scatter = temperatureVsEnergy(SAMPLE);
     expect(scatter).toHaveLength(3);
     expect(scatter.every((row) => typeof row.temperature_c === "number")).toBe(true);
+  });
+
+  it("averages energy by UTC hour of day", () => {
+    const profile = hourOfDayProfile(SAMPLE);
+    expect(profile).toHaveLength(24);
+    expect(profile[0]?.mean_kwh).toBeCloseTo((10 + 8 + 20) / 3);
+    expect(profile[0]?.n).toBe(3);
+    expect(profile[1]?.mean_kwh).toBe(12);
+    expect(profile[2]?.n).toBe(0);
   });
 });
 
