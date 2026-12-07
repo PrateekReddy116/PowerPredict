@@ -15,6 +15,12 @@ def query_latest_iot(
     building_id: str | None = None,
     origin: str | None = None,
 ) -> list[SensorReading]:
+    """Return the most recently *ingested* IoT row per building/origin.
+
+    Prefer ``created_at`` over sensor ``ts`` so Showcase B (``--live-now`` wall-clock)
+    still wins after Showcase A (``--accelerate``) wrote a 24h curve that ends near now
+    or briefly into the future.
+    """
     origins: tuple[str, ...]
     if origin is not None:
         origins = (origin,)
@@ -24,7 +30,7 @@ def query_latest_iot(
     q = db.query(
         SensorReading.building_id,
         SensorReading.data_origin,
-        func.max(SensorReading.ts).label("max_ts"),
+        func.max(SensorReading.created_at).label("max_created"),
     ).filter(SensorReading.data_origin.in_(origins))
     if building_id is not None:
         q = q.filter(SensorReading.building_id == building_id)
@@ -36,7 +42,7 @@ def query_latest_iot(
             grouped,
             (SensorReading.building_id == grouped.c.building_id)
             & (SensorReading.data_origin == grouped.c.data_origin)
-            & (SensorReading.ts == grouped.c.max_ts),
+            & (SensorReading.created_at == grouped.c.max_created),
         )
         .order_by(SensorReading.building_id.asc(), SensorReading.data_origin.asc())
         .all()

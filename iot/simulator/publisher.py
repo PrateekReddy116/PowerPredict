@@ -81,6 +81,8 @@ def run_loop(
     """
     logger.warning("SIMULATED IoT publisher starting for %s", ", ".join(building_ids))
     wait = 1.0 if accelerate and interval_s >= 5.0 else max(0.05, interval_s)
+    # Same as direct-db: accelerate advances simulated time so diurnal patterns move.
+    sim_step_minutes = tick_minutes if tick_minutes > 0 else (60.0 if accelerate else 0.0)
     root = settings.get("topic_root") or "smartbuilding"
     owned_client = client is None
     if client is None:
@@ -95,6 +97,12 @@ def run_loop(
 
     clock = (now_fn or (lambda: datetime.now(UTC)))()
     published = 0
+    if sim_step_minutes > 0:
+        print(
+            f"Simulated clock advances +{sim_step_minutes:g} min per tick "
+            "(so energy/occupancy can change). Override with --tick-minutes.",
+            flush=True,
+        )
     try:
         iteration = 0
         while ticks is None or iteration < ticks:
@@ -113,8 +121,8 @@ def run_loop(
             if ticks is not None and iteration >= ticks:
                 break
             sleep_fn(wait)
-            if tick_minutes > 0:
-                clock = clock + timedelta(minutes=tick_minutes)
+            if sim_step_minutes > 0:
+                clock = clock + timedelta(minutes=sim_step_minutes)
             else:
                 clock = (now_fn or (lambda: datetime.now(UTC)))()
     except KeyboardInterrupt:

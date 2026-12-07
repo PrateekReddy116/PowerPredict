@@ -25,6 +25,7 @@ import { PageHeader } from "../components/PageHeader";
 import { SelectField } from "../components/SelectField";
 import { ChartSkeleton } from "../components/Skeleton";
 import { useBuildings } from "../hooks/useBuildings";
+import { useInterval } from "../hooks/useInterval";
 import { useSelectedBuilding } from "../hooks/useSelectedBuilding";
 import { MODEL_SELECT_OPTIONS, useSelectedModel } from "../hooks/useSelectedModel";
 import { SERIES } from "../lib/colors";
@@ -32,18 +33,20 @@ import { formatHumidity, formatKwh, formatOccupancy, formatSignedKwh, formatTemp
 import { modelLabel } from "../lib/models";
 import { occupancyCaption } from "../lib/occupancy";
 
+/** Poll IoT current often enough that Showcase B (--live-now ~1s) visibly moves. */
+const IOT_POLL_MS = 2000;
+
 function latestReading(history: Reading[], iotLatest: Reading[], buildingId: string): Reading | null {
-  const histLast = history.at(-1) ?? null;
+  // Prefer MQTT-origin "latest" for current tiles so --live-now drives Overview even when
+  // energy history still contains older accelerated simulated_iot points with larger ts.
   const iotLast = iotLatest
     .filter((row) => row.building_id === buildingId)
     .reduce<Reading | null>((best, row) => {
       if (!best) return row;
-      return Date.parse(row.ts) > Date.parse(best.ts) ? row : best;
+      return Date.parse(row.ts) >= Date.parse(best.ts) ? row : best;
     }, null);
-  if (iotLast && histLast) {
-    return Date.parse(iotLast.ts) >= Date.parse(histLast.ts) ? iotLast : histLast;
-  }
-  return iotLast ?? histLast;
+  if (iotLast) return iotLast;
+  return history.at(-1) ?? null;
 }
 
 export function OverviewPage() {
@@ -112,6 +115,29 @@ export function OverviewPage() {
     return () => ac.abort();
   }, [token, buildingId, model, logout, nonce]);
 
+  const pollIotCurrent = useCallback(() => {
+    if (!token || !buildingId) return;
+    const ac = new AbortController();
+    Promise.all([
+      apiGet<IotStatus>("/api/iot/status", token, { signal: ac.signal }),
+      apiGet<Reading[]>(withQuery("/api/iot/latest", { building_id: buildingId }), token, {
+        signal: ac.signal,
+      }),
+    ])
+      .then(([status, latest]) => {
+        if (ac.signal.aborted) return;
+        setIot(status);
+        setIotLatest(latest);
+      })
+      .catch((err: unknown) => {
+        if (ac.signal.aborted) return;
+        if (err instanceof AuthError) logout();
+      });
+    return () => ac.abort();
+  }, [token, buildingId, logout]);
+
+  useInterval(pollIotCurrent, token && buildingId ? IOT_POLL_MS : null);
+
   const current = useMemo(
     () => (history && iotLatest && buildingId ? latestReading(history, iotLatest, buildingId) : null),
     [history, iotLatest, buildingId],
@@ -168,7 +194,7 @@ export function OverviewPage() {
       <PageHeader
         kicker="Operations"
         title="Overview"
-        description="Latest stored reading, next-hour forecast from the API, and IoT connection state. Simulated streams are never labeled LIVE."
+        description="Current tiles prefer the latest Simulated IoT row when the simulator is running. Historical BDG2 is the chart. Simulated is never labeled LIVE."
         actions={
           <>
             <SelectField
@@ -196,7 +222,13 @@ export function OverviewPage() {
         <KpiTile
           label="Current energy"
           value={formatKwh(current?.energy_kwh)}
-          hint={current ? formatTs(current.ts) : "No reading in the returned history window"}
+          hint={
+            current
+              ? current.data_origin === "simulated_iot"
+                ? `${formatTs(current.ts)} · synthetic stream (no Mosquitto required)`
+                : formatTs(current.ts)
+              : "Run: python -m iot.simulator --live-now — or ingest BDG2 for archive readings"
+          }
           badge={current ? <OriginBadge origin={current.data_origin} /> : undefined}
           loading={loading}
         />
@@ -234,19 +266,33 @@ export function OverviewPage() {
         <KpiTile
           label="Temperature"
           value={formatTempC(current?.temperature_c)}
-          hint="From the same reading as current energy"
+          hint={
+            current?.data_origin === "simulated_iot"
+              ? "Same Simulated IoT reading as current energy"
+              : "From the same reading as current energy"
+          }
           loading={loading}
         />
         <KpiTile
           label="Humidity"
           value={formatHumidity(current?.humidity_pct)}
-          hint="From the same reading as current energy"
+          hint={
+            current?.data_origin === "simulated_iot"
+              ? "Same Simulated IoT reading as current energy"
+              : "From the same reading as current energy"
+          }
           loading={loading}
         />
         <KpiTile
           label="Occupancy"
           value={formatOccupancy(current?.occupancy)}
-          hint={current ? occupancyCaption(current.occupancy_source) : "No occupancy on the latest reading"}
+          hint={
+            current
+              ? current.data_origin === "simulated_iot"
+                ? `${occupancyCaption(current.occupancy_source)} · Simulated IoT`
+                : occupancyCaption(current.occupancy_source)
+              : "No occupancy on the latest reading"
+          }
           loading={loading}
         />
         <KpiTile

@@ -66,6 +66,23 @@ python -m iot.simulator
 python -m iot.simulator --accelerate --interval 1
 ```
 
+### Without Docker / Mosquitto (demo on the dashboard)
+
+Your machine may not have Docker. Use **direct DB write** so the IoT page still gets `simulated_iot` rows. Keep the API running and use the **same** `DATABASE_URL`.
+
+```powershell
+# A) IoT chart: one simulated day (24 hourly steps), then exit
+python -m iot.simulator --direct-db --ticks 24 --accelerate --buildings Hog_education_Casandra
+
+# B) Overview “live” current: wall-clock now + jitter, until Ctrl+C
+python -m iot.simulator --live-now --buildings Hog_education_Casandra
+```
+
+- **A / `--accelerate`:** jumps simulated clock +60 min/tick → day/night curve on the IoT page.  
+- **B / `--live-now`:** wall-clock timestamps + small jitter → Overview current tiles update every ~1s (still `simulated_iot`, never LIVE).  
+
+Do not combine `--live-now` with `--accelerate`. Status becomes **SIMULATED** when recent simulated rows exist.
+
 Logs print a **SIMULATED** banner. Patterns include weekday vs weekend, working hours vs night, diurnal temperature, and occupancy–energy correlation. This is a generator, not a physical sensor.
 
 Building ids: `--buildings …`, else `data/processed/pipeline_summary.json`, else `data/raw/download_manifest.json`, else documented demo ids `building_001`, `building_002`, `building_003`.

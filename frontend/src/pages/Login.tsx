@@ -41,7 +41,7 @@ export function LoginPage() {
         </h1>
         <p className="mt-3 max-w-md text-sm leading-6 text-zinc-300">
           Electricity forecasting desk for selected buildings. Every series is labeled by origin —
-          BDG2 archive, MQTT simulator, or live meter. Simulated occupancy is never shown as a
+          BDG2 archive, Simulated IoT, or live meter. Simulated occupancy is never shown as a
           measured sensor.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">

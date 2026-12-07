@@ -61,20 +61,63 @@ def get_runtime_status() -> IotRuntimeStatus:
         )
 
 
+def _recent_simulated_from_db(*, within_minutes: int = 30) -> tuple[datetime | None, str | None]:
+    """If direct-db / MQTT already wrote simulated rows, surface them even when broker is down."""
+    try:
+        from datetime import timedelta
+
+        from app.models.reading import SensorReading
+
+        db = get_session_factory()()
+        try:
+            cutoff = datetime.now(UTC) - timedelta(minutes=within_minutes)
+            row = (
+                db.query(SensorReading)
+                .filter(
+                    SensorReading.data_origin == "simulated_iot",
+                    SensorReading.ts >= cutoff,
+                )
+                .order_by(SensorReading.ts.desc())
+                .first()
+            )
+            if row is None:
+                return None, None
+            return row.ts, row.building_id
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 — status must stay fail-soft
+        logger.debug("Could not probe simulated_iot rows for status", exc_info=True)
+        return None, None
+
+
 def status_payload(settings: Settings | None = None) -> dict[str, Any]:
     settings = settings or get_settings()
     snap = get_runtime_status()
+    status = snap.connection_status()
+    last_message_at = snap.last_message_at
+    last_data_origin = snap.last_data_origin
+    last_building_id = snap.last_building_id
+
+    # Without Mosquitto, --direct-db still writes simulated_iot. Prefer SIMULATED over OFFLINE.
+    if status == "OFFLINE":
+        sim_ts, sim_building = _recent_simulated_from_db()
+        if sim_ts is not None:
+            status = "SIMULATED"
+            last_message_at = sim_ts
+            last_data_origin = "simulated_iot"
+            last_building_id = sim_building
+
     note = (
-        "OFFLINE means the broker is unreachable; historical queries still work. "
-        "SIMULATED is the honest demo state (simulator / simulated_iot). "
-        "LIVE is reserved for real_iot traffic and is never used for the simulator."
+        "OFFLINE means no broker and no recent simulated_iot rows. "
+        "SIMULATED is the honest demo state (MQTT simulator or --direct-db). "
+        "LIVE is reserved for real_iot and is never used for the simulator."
     )
     return {
-        "status": snap.connection_status(),
+        "status": status,
         "broker_connected": snap.broker_connected,
-        "last_message_at": snap.last_message_at,
-        "last_data_origin": snap.last_data_origin,
-        "last_building_id": snap.last_building_id,
+        "last_message_at": last_message_at,
+        "last_data_origin": last_data_origin,
+        "last_building_id": last_building_id,
         "topic": snap.topic or f"{settings.mqtt_topic_root}/+/sensors",
         "mqtt_enabled": settings.mqtt_enabled,
         "note": note,

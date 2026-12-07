@@ -28,6 +28,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print one simulated payload per building and exit (no MQTT connect).",
     )
     parser.add_argument(
+        "--direct-db",
+        action="store_true",
+        help=(
+            "Write simulated_iot rows straight into DATABASE_URL (no Mosquitto). "
+            "Use when Docker is unavailable so the IoT dashboard can show simulated data."
+        ),
+    )
+    parser.add_argument(
+        "--live-now",
+        action="store_true",
+        help=(
+            "Continuous wall-clock stream for Overview: timestamps = now, small jitter so "
+            "values update every tick. Does not jump the simulated hour (use --accelerate "
+            "for a 24h IoT curve instead). Implies --direct-db."
+        ),
+    )
+    parser.add_argument(
         "--buildings",
         nargs="+",
         metavar="ID",
@@ -37,12 +54,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--interval",
         type=float,
         default=5.0,
-        help="Wall-clock seconds between publish ticks (default: 5).",
+        help="Wall-clock seconds between publish ticks (default: 5; --live-now default 1).",
     )
     parser.add_argument(
         "--accelerate",
         action="store_true",
-        help="Faster demo tick (1s interval unless --interval is already below 5s).",
+        help=(
+            "Faster demo tick; also jumps simulated clock +60 min/tick so IoT charts show "
+            "day/night (unless --live-now)."
+        ),
     )
     parser.add_argument(
         "--tick-minutes",
@@ -96,11 +116,34 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"Broker: {settings['host']}:{settings['port']} (set MQTT_USERNAME / MQTT_PASSWORD in .env)")
 
+    if args.live_now:
+        args.direct_db = True
+        if args.interval == 5.0:
+            args.interval = 1.0
+        if args.accelerate:
+            parser.error("--live-now uses wall-clock time; do not combine with --accelerate "
+                         "(use --accelerate for the 24h IoT curve instead)")
+
+    if args.dry_run and args.direct_db:
+        parser.error("use either --dry-run or --direct-db/--live-now, not both")
+
     if args.dry_run:
         for building_id in buildings:
             payload = generate_reading(building_id)
             print(f"{topic_for(building_id, root=root)}  {payload}")
         return 0
+
+    if args.direct_db:
+        from iot.simulator.direct_db import run_direct_db_loop
+
+        return run_direct_db_loop(
+            building_ids=buildings,
+            interval_s=args.interval,
+            ticks=args.ticks,
+            accelerate=args.accelerate,
+            tick_minutes=args.tick_minutes,
+            live_now=bool(args.live_now),
+        )
 
     return run_loop(
         settings=settings,

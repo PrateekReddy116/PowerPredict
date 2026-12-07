@@ -196,7 +196,7 @@ export function IotPage() {
         <div className="mt-3">
           <EmptyState
             title="No MQTT readings stored"
-            body="The simulator publishes data_origin=simulated_iot. Historical CSV ingest never appears here. Start `python -m iot.simulator` when Mosquitto is up."
+            body="Rows use data_origin=simulated_iot. Historical CSV never appears here. Demo without Docker: `python -m iot.simulator --direct-db --ticks 24 --accelerate` (or `--live-now`)."
           />
         </div>
       ) : (
@@ -245,7 +245,7 @@ export function IotPage() {
           <ChartPanel
             height={300}
             empty={chartData.length === 0 ? "No simulated_iot or real_iot history for this building" : null}
-            caption="Separate traces for MQTT simulator and live meters. Polling only — no WebSocket."
+            caption="Separate traces for Simulated IoT and live meters. Polling only — no WebSocket."
           >
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 12, right: 16, left: 8, bottom: 8 }}>
@@ -257,7 +257,7 @@ export function IotPage() {
                 <Line
                   type="monotone"
                   dataKey="simulated"
-                  name="MQTT simulator"
+                  name="Simulated IoT"
                   stroke={SERIES.simulated}
                   strokeDasharray="4 4"
                   dot={false}

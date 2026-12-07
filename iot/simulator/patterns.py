@@ -87,7 +87,19 @@ def energy_kwh(building_id: str, when: datetime, occupancy: float, temperature: 
     return max(0.5, occ_term + hvac)
 
 
-def generate_reading(building_id: str, when: datetime | None = None) -> dict:
+def generate_reading(
+    building_id: str,
+    when: datetime | None = None,
+    *,
+    jitter: bool = False,
+) -> dict:
+    """Build one SIMULATED reading.
+
+    `jitter=True` adds small noise so a wall-clock “live” stream visibly updates
+    within the same hour (Overview / IoT latest). Still labeled simulated — not a meter.
+    """
+    import random
+
     ts = when or datetime.now(UTC)
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=UTC)
@@ -96,14 +108,19 @@ def generate_reading(building_id: str, when: datetime | None = None) -> dict:
     temp = temperature_c(building_id, ts)
     humidity = humidity_pct(building_id, ts)
     energy = energy_kwh(building_id, ts, occ, temp)
+    if jitter:
+        energy = max(0.5, energy + random.uniform(-1.2, 1.2))
+        temp = temp + random.uniform(-0.35, 0.35)
+        humidity = max(30.0, min(90.0, humidity + random.uniform(-1.5, 1.5)))
+        occ = max(0.0, min(100.0, occ + random.uniform(-2.0, 2.0)))
     canonical = validate_mqtt_payload(
         {
             "building_id": building_id,
             "timestamp": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "temperature": temp,
-            "humidity": humidity,
-            "occupancy": occ,
-            "energy_kwh": energy,
+            "temperature": round(temp, 2),
+            "humidity": round(humidity, 2),
+            "occupancy": round(occ, 1),
+            "energy_kwh": round(energy, 3),
             "data_origin": DATA_ORIGIN,
             "schema_version": SCHEMA_VERSION,
             "occupancy_source": OCCUPANCY_SOURCE,

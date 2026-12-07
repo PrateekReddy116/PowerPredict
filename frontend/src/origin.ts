@@ -2,13 +2,14 @@ export type DataOrigin = "historical" | "simulated_iot" | "real_iot";
 
 export const ORIGIN_LABELS: Record<DataOrigin, string> = {
   historical: "BDG2 archive",
-  simulated_iot: "MQTT simulator",
+  simulated_iot: "Simulated IoT",
   real_iot: "Live meter",
 };
 
 export const ORIGIN_HINTS: Record<DataOrigin, string> = {
   historical: "Cleaned electricity from Building Data Genome 2",
-  simulated_iot: "Synthetic stream published to Mosquitto",
+  simulated_iot:
+    "Synthetic sensor stream (python -m iot.simulator --direct-db / --live-now, or optional MQTT). Never a live meter.",
   real_iot: "Physical meter bridge — not a simulator",
 };
 

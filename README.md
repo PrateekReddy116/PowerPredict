@@ -26,11 +26,11 @@ API and Vite run on the host, not in Compose.
 
 ## Prerequisites
 
-- Python 3.11 (recommended; 3.13 is also fine)
+- Python 3.11 (recommended)
 - Node.js 20+
-- Docker Desktop (for Postgres + Mosquitto). If Docker is unavailable you can still run pytest (SQLite) and the frontend build. To run the API without Postgres, set `DATABASE_URL=sqlite:///./powerpredict-dev.sqlite3` in `.env` (Phase 1 `create_all` will create tables).
+- **Docker Desktop is optional.** Without it, use SQLite + the **direct-db** IoT simulator (below). Docker is only needed if you want Postgres + Mosquitto the “classic” MQTT way.
 
-## Setup
+## Setup (no Docker required)
 
 ### 1. Environment
 
@@ -38,61 +38,41 @@ API and Vite run on the host, not in Compose.
 copy .env.example .env
 ```
 
-Edit `.env`: set `POSTGRES_PASSWORD`, `JWT_SECRET` (32+ characters), `SEED_ADMIN_PASSWORD`, and `MQTT_PASSWORD`. Do not commit `.env`.
+Edit `.env`:
 
-### 2. MQTT password file
+- `JWT_SECRET` (32+ characters)
+- `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
+- `ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`
+- For no Docker / no Postgres:
 
-Mosquitto refuses anonymous clients. Generate `iot/mosquitto/config/passwd` from `.env` (never hardcode credentials in Python):
-
-```bash
-py -3.11 iot/mosquitto/write_passwd.py
+```env
+DATABASE_URL=sqlite:///E:/PowerPredict/powerpredict-dev.sqlite3
+MQTT_ENABLED=false
 ```
 
-### 3. Infrastructure
+Do not commit `.env`.
 
-```bash
-docker compose up -d
-```
-
-Postgres and Mosquitto only. If Mosquitto is down, the API and historical queries still work.
-
-### IoT simulator (simulated data only)
-
-```bash
-pip install -r iot\requirements.txt
-python -m iot.simulator --help
-python -m iot.simulator --dry-run
-python -m iot.simulator
-```
-
-Topic: `smartbuilding/{building_id}/sensors`. Every payload includes `data_origin=simulated_iot` and `occupancy_source=simulated`. This is **not** live physical sensor data. Historical CSV ingest never publishes MQTT.
-
-`GET /api/v1/iot/status` (JWT) returns `OFFLINE` | `SIMULATED` | `LIVE`. `LIVE` is reserved for `real_iot`; the simulator is always `SIMULATED` when the broker is up. Details: [docs/PHASE6_MQTT.md](docs/PHASE6_MQTT.md).
-
-### 4. Database schema
-
-Phase 1 also calls SQLAlchemy `create_all` on API startup so an empty database is usable immediately. For an explicit migration, from the repo root:
+### 2. Python venv + deps
 
 ```bash
 py -3.11 -m venv .venv
 .\.venv\Scripts\activate
-pip install -r backend\requirements.txt
-cd backend
-alembic upgrade head
+pip install -r backend\requirements.txt -r ml\requirements.txt -r iot\requirements.txt
 ```
 
-### 5. Backend
+On Windows, if `uvicorn.exe` is blocked by Application Control, always use `python -m uvicorn` (not the `.exe`). Prefer `python` from the venv — **not** `py -3.11`, which can ignore the venv.
 
-From `backend/` with the repo venv active (`..\.venv` if you created it at the repo root):
+### 3. Backend
 
 ```bash
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cd backend
+E:\PowerPredict\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- Health: `GET http://127.0.0.1:8000/health`
-- Login: `POST http://127.0.0.1:8000/api/v1/auth/login` with `{"email":"...","password":"..."}` from `SEED_ADMIN_*`
+- Health: http://127.0.0.1:8000/health  
+- Login uses `SEED_ADMIN_*` from `.env`
 
-### 6. Frontend
+### 4. Frontend
 
 ```bash
 cd frontend
@@ -100,7 +80,120 @@ npm install
 npm run dev
 ```
 
-Vite proxies `/api` and `/health` to FastAPI (`http://127.0.0.1:8000`). Open `http://localhost:5173` and sign in with the seed admin.
+Open http://127.0.0.1:5173 and sign in.
+
+### 5. Simulated IoT on the dashboard (no Mosquitto / no Docker)
+
+You do **not** need Docker or Mosquitto for the viva demo. The IoT “sensors” are a **Python CLI** that invents readings and saves them into the **same database** the API already uses. The UI never talks to the CLI directly — it only reads the DB through FastAPI.
+
+#### What each piece is (plain language)
+
+| Piece                             | What it is                                                                                                                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `**iot.simulator` (the CLI)**     | A small program that invents fake building readings: energy, temperature, humidity, occupancy. Always tags them `data_origin=simulated_iot` so the UI can badge **Simulated IoT** and never call them LIVE.                      |
+| `**--direct-db**`                 | “Skip the MQTT broker.” Instead of publish → Mosquitto → API consumer, the CLI **opens `DATABASE_URL` and inserts rows** into `sensor_readings` itself (same ingest function the MQTT path would use).                           |
+| `**--live-now**`                  | Showcase mode for **Overview**. Turns on `--direct-db`, stamps each row with **wall-clock now**, writes about **every 1 second**, and adds **small jitter** so Current energy / temp / humidity visibly move. Runs until Ctrl+C. |
+| `**--accelerate` + `--ticks 24**` | Showcase mode for the **IoT chart**. Still `--direct-db`, but each tick jumps the **simulated clock +1 hour** so you get a day/night curve in ~24 fast steps, then the CLI exits.                                                |
+| **API + Overview / IoT pages**    | FastAPI serves `/api/iot/latest` (and history). Overview **polls about every 2s** and prefers the latest Simulated IoT row for **Current energy**. IoT page charts the simulated series.                                         |
+
+#### How the CLI talks to the DB (simple flow)
+
+```
+  python -m iot.simulator --live-now   (or --direct-db …)
+              │
+              ▼
+     invent one fake reading
+     (energy, temp, humidity, occupancy)
+              │
+              ▼
+     write row into sensor_readings
+     via DATABASE_URL  (SQLite or Postgres)
+     label: simulated_iot
+              │
+              ▼
+     FastAPI  GET /api/iot/latest
+              │
+              ▼
+     Overview “Current energy” tile
+     (and IoT page chart)
+```
+
+No Mosquitto, no Docker in this path. MQTT + Mosquitto remain an *optional* classic publish/subscribe demo later — you do not need them (or to delete that code) for the viva.
+
+**Prerequisites:** API running (step 3), **same** `DATABASE_URL` in the terminal where you run the simulator.
+
+```powershell
+cd E:\PowerPredict
+.\.venv\Scripts\activate
+$env:DATABASE_URL = "sqlite:///E:/PowerPredict/powerpredict-dev.sqlite3"
+```
+
+#### Showcase A — IoT page: 24-hour curve (then stops)
+
+Use this when you want the **IoT chart** to show day/night shape (not a flat line).
+
+```powershell
+python -m iot.simulator --direct-db --ticks 24 --accelerate --buildings Hog_education_Casandra
+```
+
+| Part | What it does |
+| --- | --- |
+| `--direct-db` | CLI writes to DB — no Mosquitto / Docker |
+| `--ticks 24` | **24** hourly steps, then **exit** (~one simulated day) |
+| `--accelerate` | Fast pacing **and** jump simulated clock **+60 min per tick** so energy/occupancy change |
+| `--buildings …` | Building to write (select the **same** one in the UI) |
+
+Open **IoT** → building `Hog_education_Casandra` → status **SIMULATED**, curve over ~24h (curve ends near wall-clock now).
+
+#### Showcase B — Overview: “live” current updates (keep running)
+
+Use this while presenting **Overview**: timestamps are **now**, values update about every second (small jitter). Still simulated — not a real meter.
+
+```powershell
+python -m iot.simulator --live-now --buildings Hog_education_Casandra
+```
+
+| Part | What it does |
+| --- | --- |
+| `--live-now` | Implies `--direct-db`; wall-clock time; ~1s interval; jitter so Current tiles move |
+| (no `--ticks`) | Runs until **Ctrl+C** |
+| (no `--accelerate`) | Does **not** jump hours — stays on “current time” for Overview |
+
+Keep **Overview** open on the same building. It polls `/api/iot/latest` ~every 2s → Current energy / temperature / humidity / occupancy move, badge **Simulated IoT**, status **SIMULATED**.
+
+#### ++Typical demo order++
+
+1. ++Run **Showcase A** once → show IoT day curve.++
+2. ++Start **Showcase B** → leave it running → stay on **Overview** and watch current tiles update.++
+3. ++Ctrl+C when done with B.++
+
+#### Why a straight line happens
+
+Energy follows **hour of day**. Wall-clock ticks a few seconds apart without a clock jump stay in the same hour → flat IoT series. Use **Showcase A** for curves; use **Showcase B** for Overview current-time updates.
+
+#### Other flags
+
+| Flag | What it does |
+| --- | --- |
+| `--dry-run` | Print one payload — **no** DB write |
+| `--interval 2` | Seconds between ticks (override) |
+| `--tick-minutes 60` | Manual simulated clock jump |
+| `--help` | Full CLI help |
+
+More detail: [docs/PHASE6_MQTT.md](docs/PHASE6_MQTT.md).
+
+### ******Optional: Docker + Mosquitto (classic MQTT path)*****
+
+Only if Docker Desktop is installed — **not required** for Showcase A/B above.
+
+```bash
+# set MQTT_USERNAME / MQTT_PASSWORD in .env
+.\.venv\Scripts\python.exe iot\mosquitto\write_passwd.py
+docker compose up -d
+# then: python -m iot.simulator   (without --direct-db)
+```
+
+That path is: CLI → Mosquitto → API MQTT consumer → same `sensor_readings` table. Postgres + Mosquitto only. API and Vite still run on the host.
 
 ## Tests (no live Postgres required)
 
@@ -123,7 +216,7 @@ Every energy reading is labeled:
 | `data_origin` | Meaning |
 | --- | --- |
 | `historical` | BDG2 CSV ingest (not MQTT) |
-| `simulated_iot` | MQTT simulator |
+| `simulated_iot` | IoT simulator (`--direct-db` or MQTT → Mosquitto) |
 | `real_iot` | Real sensor path |
 
 Occupancy in the Phase 2 feature table is **simulated** (`occupancy_source=simulated`) from primary use + local hour. It is not a measured sensor.
